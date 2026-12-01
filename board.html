@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Live Scoreboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: game-show scoreboard for a classroom, readable from the back row
+   IDEA: the results board at a quiz night, three podium cards and a running list
+   PICTURE: the top-3 podium fills the first screen
+   COLOUR and TYPE: same cobalt / sunflower / coral as the game; Archivo 900 numbers
+   LAYOUT: header strip, podium row (stacks on phones), ranked list below */
+:root{--bg:#1f3fd1;--card:#ffffff;--ink:#0d1330;--on:#fafaf7;--soft:rgba(250,250,247,.78);--sun:#ffd23f;--coral:#ff5a4e;--line:#e3e7f6;--muted:#5a6287}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--on);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,16px) 48px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:24px}
+h1{font-weight:900;font-size:clamp(34px,5vw,56px);line-height:1.02;margin:0}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-weight:700;color:var(--soft);font-size:15px;margin:8px 0 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#aab3dc;margin-right:6px;vertical-align:middle}
+.dot.live{background:#3ddc84}.dot.off{background:var(--coral)}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-weight:800;font-size:15px;min-height:44px;padding:10px 16px;border-radius:12px;border:2px solid var(--soft);background:transparent;color:var(--on);cursor:pointer}
+button.primary{background:var(--sun);border-color:var(--sun);color:var(--ink)}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-bottom:26px}
+.p{background:var(--card);color:var(--ink);border-radius:24px;padding:22px 24px;box-shadow:0 18px 40px rgba(0,0,0,.22);min-height:210px;display:flex;flex-direction:column;gap:6px}
+.p.r1{background:var(--sun)}
+.rank{font-weight:900;font-size:20px;margin:0}
+.nm{font-weight:900;font-size:clamp(26px,3.2vw,40px);line-height:1.08;margin:0;overflow-wrap:anywhere}
+.sc{font-weight:900;font-size:clamp(44px,6vw,76px);line-height:1;margin:4px 0 0;font-variant-numeric:tabular-nums}
+.sub{font-size:15px;font-weight:600;color:var(--muted);margin:auto 0 0}
+.p.r1 .sub{color:#4a3d00}
+.code{font-weight:900;letter-spacing:.08em;color:var(--ink)}
+.empty{opacity:.55}
+.list{background:rgba(255,255,255,.08);border-radius:20px;padding:6px 18px}
+.row{display:grid;grid-template-columns:3em minmax(0,1fr) auto auto;gap:12px;align-items:baseline;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.14);font-size:18px}
+.row:last-child{border-bottom:0}
+.row .n{font-weight:800;color:var(--soft);font-variant-numeric:tabular-nums}
+.row .who{font-weight:700;overflow-wrap:anywhere}
+.row .s{font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .c{font-weight:700;color:var(--soft);letter-spacing:.06em;white-space:nowrap}
+.note{color:var(--soft);font-size:14px;margin:18px 0 0}
+.wait{font-size:20px;font-weight:700;color:var(--soft);padding:18px 0;margin:0}
+@media(max-width:760px){.podium{grid-template-columns:minmax(0,1fr)}.p{min-height:0}.row{grid-template-columns:2.2em minmax(0,1fr) auto;font-size:16px}.row .c{display:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Live scoreboard</h1>
+      <p class="meta"><span><i class="dot" id="dot"></i><span id="status">Connecting…</span></span><span id="count">0 players</span><span id="since"></span></p>
+    </div>
+    <div class="tools">
+      <button id="refresh">Refresh</button>
+      <button class="primary" id="fresh">Start fresh</button>
+    </div>
+  </header>
+
+  <section class="podium" id="podium"></section>
+  <section class="list" id="list"><p class="wait">Waiting for the first score…</p></section>
+  <p class="note">Each player shows a 4-letter code on their phone. Match it with the code here before handing out a prize. Only each phone’s first try is counted. Press “Start fresh” right before the game to hide rehearsal scores.</p>
+</main>
+
+<script>
+{
+const BOARD = "https://ntfy.sh/ccu-chaolab-nback-6rvqcoy3k2qd";
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+let cutoff = parseInt(store.get("board-cutoff"), 10) || 0;   // unix seconds; 0 = everything the channel still keeps
+const seenMsg = new Set();
+let players = new Map();   // device id -> first entry
+let es = null;
+
+function add(msg) {
+  if (!msg || msg.event !== "message" || seenMsg.has(msg.id) || msg.time < cutoff) return false;
+  seenMsg.add(msg.id);
+  let d; try { d = JSON.parse(msg.message); } catch (e) { return false; }
+  if (!d || typeof d.score !== "number" || d.score < 0 || d.score > 3299 || typeof d.id !== "string") return false;
+  const entry = {
+    id: d.id.slice(0, 20), name: String(d.name || "Player").slice(0, 16), score: Math.round(d.score),
+    correct: Number.isFinite(d.correct) ? d.correct : null, code: String(d.code || "").slice(0, 6), time: msg.time
+  };
+  const prev = players.get(entry.id);
+  if (!prev || entry.time < prev.time) players.set(entry.id, entry);
+  return true;
+}
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function render() {
+  const all = [...players.values()].sort((a, b) => b.score - a.score || a.time - b.time);
+  $("count").textContent = all.length + (all.length === 1 ? " player" : " players");
+  $("since").textContent = cutoff ? "since " + new Date(cutoff * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+  const pod = $("podium"); pod.replaceChildren();
+  ["1st", "2nd", "3rd"].forEach((r, k) => {
+    const e = all[k], card = el("div", "p r" + (k + 1) + (e ? "" : " empty"));
+    card.append(el("p", "rank", r));
+    if (e) {
+      card.append(el("p", "nm", e.name), el("p", "sc", e.score.toLocaleString("en-US")));
+      const sub = el("p", "sub"); sub.append("Code ", el("span", "code", e.code), e.correct != null ? ` · ${e.correct}/32 correct` : "");
+      card.append(sub);
+    } else card.append(el("p", "nm", "—"));
+    pod.append(card);
+  });
+  const list = $("list"); list.replaceChildren();
+  const rest = all.slice(3);
+  if (!all.length) list.append(el("p", "wait", "Waiting for the first score…"));
+  else if (!rest.length) list.append(el("p", "wait", "Everyone so far is on the podium."));
+  rest.forEach((e, k) => {
+    const row = el("div", "row");
+    row.append(el("span", "n", String(k + 4)), el("span", "who", e.name), el("span", "s", e.score.toLocaleString("en-US")), el("span", "c", e.code));
+    list.append(row);
+  });
+}
+
+function setStatus(state, text) { $("dot").className = "dot " + state; $("status").textContent = text; }
+
+function connect() {
+  if (es) es.close();
+  setStatus("", "Connecting…");
+  es = new EventSource(`${BOARD}/sse?since=${cutoff ? cutoff : "all"}`);
+  es.onopen = () => setStatus("live", "Live");
+  es.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (add(m)) render(); };
+  es.onerror = () => setStatus("off", "Reconnecting…");
+}
+
+async function refresh() {
+  try {
+    const r = await fetch(`${BOARD}/json?poll=1&since=${cutoff ? cutoff : "all"}`);
+    const text = await r.text();
+    let changed = false;
+    for (const line of text.split("\n")) { if (!line.trim()) continue; try { if (add(JSON.parse(line))) changed = true; } catch (e) {} }
+    if (changed) render();
+    if (r.ok && $("status").textContent !== "Live") setStatus("live", "Updated");
+  } catch (e) { setStatus("off", "Can’t reach the scoreboard service"); }
+}
+
+$("refresh").addEventListener("click", refresh);
+$("fresh").addEventListener("click", () => {
+  cutoff = Math.floor(Date.now() / 1000); store.set("board-cutoff", String(cutoff));
+  players = new Map(); seenMsg.clear(); render(); connect();
+});
+
+render(); connect(); refresh();
+}
+</script>
+</body>
+</html>

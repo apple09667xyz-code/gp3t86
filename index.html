@@ -82,6 +82,13 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
 .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#0d1330;color:#ffd23f;font-size:13px;font-weight:800;margin-left:8px;vertical-align:middle}
 .badge.again{background:#c4281c;color:#fff}
 .how{font-size:13px;margin:10px 0 0;opacity:.8}
+.who{font-size:16px;font-weight:700;margin:10px 0 0}
+.who b{font-weight:900;letter-spacing:.06em}
+.sent{font-size:14px;font-weight:600;margin:6px 0 0}
+.nick{display:block;margin:18px 0 6px;font-weight:700;font-size:15px}
+#nick{width:100%;min-height:52px;border-radius:14px;border:2px solid transparent;padding:10px 14px;font:600 17px/1.2 Archivo,system-ui,sans-serif;color:#0d1330;background:#fff}
+#nick:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+.nickerr{margin:8px 0 0;color:#ffd23f;font-weight:700;font-size:14px}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.big.flash{animation:none}.bar i,.match,.big{transition:none}}
 </style>
@@ -100,8 +107,11 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
       <p style="margin-top:12px;color:var(--muted);font-size:15px">Some letters will feel familiar but break the rule. Try not to fall for them.</p>
     </div>
     <p class="prize">The top 3 scores win a prize. Only your first try counts, so make it a good one.</p>
+    <label class="nick" for="nick">Your nickname for the scoreboard</label>
+    <input id="nick" maxlength="16" autocomplete="nickname" placeholder="e.g. Sam from Ohio" enterkeyhint="go">
+    <p class="nickerr" id="nickerr" hidden>Type a nickname first, so we can find you if you win.</p>
     <button class="go" id="start">Start (about 80 seconds)</button>
-    <p class="small">On a laptop you can press the space bar instead of tapping. Nothing you do here is recorded or sent anywhere.</p>
+    <p class="small">On a laptop you can press the space bar instead of tapping. Only your nickname and score from your first try are sent to the presenter’s scoreboard.</p>
   </section>
 
   <section id="play" class="stage" hidden>
@@ -118,7 +128,9 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
       <p class="lbl">Your score <span class="badge" id="attempt"></span></p>
       <p class="pts" id="pts"></p>
       <p class="meta"><span id="acc"></span><span id="spd"></span></p>
-      <p class="how">100 points per correct answer + up to 99 bonus points for fast, correct taps. Keep this screen open: the top 3 will show it to claim a prize.</p>
+      <p class="who"><span id="who"></span> · Code <b id="code"></b></p>
+      <p class="sent" id="sent"></p>
+      <p class="how">100 points per correct answer + up to 99 bonus points for fast, correct taps. Keep this screen open: if you’re in the top 3, show it to collect your prize.</p>
     </div>
     <div class="card">
       <p class="head" id="headline"></p>
@@ -150,6 +162,27 @@ const N = 2, LET = "BFHKMQRT".split("");
 const PLAN = {target: 8, lure3: 5, lure1: 3, novel: 16};   // 32 trials in total
 const ON = 700, WINDOW = 2000, TRIAL = 2400;   // letter shown, response window, full trial (ms)
 const KEY = "ccu-nback-attempts";
+const BOARD = "https://ntfy.sh/ccu-chaolab-nback-6rvqcoy3k2qd";   // presenter's live scoreboard channel
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const deviceId = store.get("ccu-nback-id") || (() => { const v = Math.random().toString(36).slice(2, 12); store.set("ccu-nback-id", v); return v; })();
+const makeCode = () => Array.from({length: 4}, () => "ACDEFHJKMNPRTUVWXY34679"[Math.floor(Math.random() * 23)]).join("");
+
+// Send a first-try score to the scoreboard; retry for a while if the network or rate limit says no
+async function sendScore(entry) {
+  const el = $("sent");
+  for (let k = 0; k < 10; k++) {
+    el.textContent = k ? "Sending your score… (trying again)" : "Sending your score…";
+    try {
+      const r = await fetch(BOARD, {method: "POST", body: JSON.stringify(entry)});
+      if (r.ok) { el.textContent = "✓ Your score is on the scoreboard."; return; }
+    } catch (e) {}
+    await new Promise(res => setTimeout(res, 4000 + k * 3000));
+  }
+  el.textContent = "Couldn’t reach the scoreboard. If you have a top score, show this screen to the presenter.";
+}
 const $ = id => document.getElementById(id);
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -202,6 +235,9 @@ function clearFeedback() {
 }
 
 function start() {
+  const name = $("nick").value.trim().replace(/\s+/g, " ");
+  if (!name) { $("nickerr").hidden = false; $("nick").focus(); return; }
+  $("nickerr").hidden = true; store.set("ccu-nback-name", name);
   clearAll();
   run = Object.assign(build(), {i: -1, t0: 0});
   run.resp = run.seq.map(() => false);
@@ -273,6 +309,11 @@ function finish() {
   badge.hidden = n === 0;
   badge.textContent = n === 1 ? "First try" : "Try #" + n;
   badge.className = "badge" + (n > 1 ? " again" : "");
+  const name = store.get("ccu-nback-name") || $("nick").value.trim() || "Player";
+  const code = makeCode();
+  $("who").textContent = name; $("code").textContent = code;
+  if (n <= 1) sendScore({v: 1, id: deviceId, name: name.slice(0, 16), score: correct * 100 + bonus, correct, rt: meanRT == null ? null : Math.round(meanRT), code, t: Date.now()});
+  else $("sent").textContent = "Only your first try goes on the scoreboard.";
   const costPts = Math.round((L.p - V.p) * 100);
   $("headline").textContent = L.r === 0 && T.r === 0
     ? "No trap fooled you, but no match was caught either."
@@ -294,6 +335,8 @@ function finish() {
   window.scrollTo({top: 0});
 }
 
+const saved = store.get("ccu-nback-name"); if (saved) $("nick").value = saved;
+$("nick").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); start(); } });
 $("start").addEventListener("click", start);
 $("again").addEventListener("click", start);
 $("match").addEventListener("pointerdown", e => { e.preventDefault(); respond(); });
