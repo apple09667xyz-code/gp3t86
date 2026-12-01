@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can Your Brain Be Fooled?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful lab demo, plain words, one clear task at a time
+   IDEA: a flash-card memory test from a cognition lab, shown one card at a time
+   PICTURE: the big letter card and the MATCH button are the page
+   COLOUR and TYPE: cobalt field, white card, coral for "fooled", green for "caught"; Archivo 900 letters + Archivo body
+   LAYOUT: one centred column, card on top, controls under it; results stack as rows */
+:root{color-scheme:light dark;
+  --bg:light-dark(#1f3fd1,#0b1640);--card:light-dark(#ffffff,#16245e);--ink:light-dark(#0d1330,#eef1ff);
+  --on:#ffffff;--soft:light-dark(rgba(255,255,255,.78),rgba(238,241,255,.72));
+  --coral:#ff5a4e;--green:#18b36b;--line:light-dark(#e3e7f6,#2a3a80);--muted:light-dark(#5a6287,#aab3dc)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--on);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+main{max-width:560px;margin:0 auto;padding:clamp(20px,5vw,40px) 18px 40px;min-height:100%;display:flex;flex-direction:column}
+.lab{font-size:13px;color:var(--soft);margin:0 0 14px}
+h1{font-weight:900;font-size:clamp(32px,8vw,46px);line-height:1.05;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:800;font-size:24px;line-height:1.15;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 12px}
+.card{background:var(--card);color:var(--ink);border-radius:22px;padding:22px;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.rule{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}
+.tile{width:44px;height:52px;border-radius:10px;display:grid;place-items:center;font-weight:900;font-size:26px;background:light-dark(#eef1ff,#22338a);color:var(--ink)}
+.tile.ok{background:var(--green);color:#fff}.tile.no{background:var(--coral);color:#fff}
+.tag{font-size:14px;font-weight:600}
+.tag.ok{color:var(--green)}.tag.no{color:var(--coral)}
+button{font:inherit;cursor:pointer;border:0;border-radius:16px;min-height:52px;padding:12px 22px;font-weight:800;font-size:18px}
+button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
+.go{background:#ffd23f;color:#0d1330;width:100%;margin-top:18px}
+.ghost{background:transparent;color:var(--on);border:2px solid var(--soft);width:100%;margin-top:12px}
+.stage{flex:1;display:flex;flex-direction:column;gap:18px;justify-content:center}
+.big{aspect-ratio:1/1;width:min(100%,380px);margin:0 auto;background:var(--card);color:var(--ink);border-radius:28px;display:grid;place-items:center;box-shadow:0 22px 50px rgba(0,0,0,.25);position:relative}
+.big span{font-weight:900;font-size:clamp(120px,40vw,200px);line-height:1}
+.big .count{position:absolute;top:14px;left:18px;font-size:14px;color:var(--muted);font-weight:600}
+.big.flash{animation:pop .18s ease-out}
+@keyframes pop{from{transform:scale(.94)}to{transform:scale(1)}}
+.match{background:#ffd23f;color:#0d1330;width:min(100%,380px);margin:0 auto;min-height:84px;font-size:26px;font-weight:900;letter-spacing:.02em;transition:transform .08s}
+.match:active,.match.hit{transform:scale(.96);background:#fff}
+.hint{text-align:center;color:var(--soft);font-size:14px;margin:0}
+.bar{height:6px;border-radius:6px;background:rgba(255,255,255,.25);overflow:hidden;width:min(100%,380px);margin:0 auto}
+.bar i{display:block;height:100%;background:#ffd23f;width:0;transition:width .3s}
+.head{font-weight:900;font-size:clamp(30px,7.5vw,42px);line-height:1.05;margin:0 0 14px;text-wrap:balance}
+.rows{display:grid;gap:12px;margin:6px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline}
+.row b{font-size:15px;font-weight:600}
+.row em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter{grid-column:1/-1;height:12px;border-radius:8px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;border-radius:8px}
+.cost{margin-top:16px;padding:14px 16px;border-radius:14px;background:light-dark(#fff1ef,#3a1f3a)}
+.cost strong{font-size:28px;font-weight:900;color:var(--coral);font-variant-numeric:tabular-nums}
+.strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.s{width:34px;height:42px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:17px;background:var(--line);color:var(--ink);position:relative}
+.s.t{background:var(--green);color:#fff}.s.l{background:var(--coral);color:#fff}
+.s.r::after{content:"";position:absolute;bottom:-5px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ink);border:2px solid var(--card)}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin-top:12px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.why{margin-top:18px;color:var(--on)}
+.why p{color:var(--soft)}
+.why strong{color:var(--on)}
+.small{font-size:13px;color:var(--soft);margin-top:14px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.big.flash{animation:none}.bar i,.match{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <p class="lab">Chao Lab · Department of Psychology · National Chung Cheng University, Taiwan</p>
+
+  <section id="intro">
+    <h1>Can your brain be fooled by something familiar?</h1>
+    <p style="color:var(--soft)">A one-minute memory game. Letters appear one at a time.</p>
+    <div class="card">
+      <h2>Tap MATCH when a letter is the same as the one <u>two</u> letters back.</h2>
+      <div class="rule"><div class="tile">B</div><div class="tile">K</div><div class="tile ok">B</div><span class="tag ok">Match. B was two back.</span></div>
+      <div class="rule"><div class="tile">B</div><div class="tile">K</div><div class="tile">M</div><div class="tile no">B</div><span class="tag no">Not a match. B was three back.</span></div>
+      <p style="margin-top:12px;color:var(--muted);font-size:15px">Some letters will feel familiar but break the rule. Try not to fall for them.</p>
+    </div>
+    <button class="go" id="start">Start (about 70 seconds)</button>
+    <p class="small">On a laptop you can press the space bar instead of tapping. Nothing you do here is recorded or sent anywhere.</p>
+  </section>
+
+  <section id="play" class="stage" hidden>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="big" id="board"><span class="count" id="count"></span><span id="letter"></span></div>
+    <button class="match" id="match">MATCH</button>
+    <p class="hint">Same as two back? Tap. Otherwise, do nothing.</p>
+  </section>
+
+  <section id="result" hidden>
+    <div class="card">
+      <p class="head" id="headline"></p>
+      <div class="rows" id="rows"></div>
+      <div class="cost"><div>Your lure cost</div><strong id="cost"></strong>
+        <p style="margin:6px 0 0;font-size:14px;color:var(--muted)" id="costNote"></p></div>
+      <h2 style="margin-top:20px;font-size:18px">Your whole run</h2>
+      <div class="strip" id="strip"></div>
+      <div class="key">
+        <span><i style="background:var(--green)"></i>Real match</span>
+        <span><i style="background:var(--coral)"></i>Familiar trap</span>
+        <span><i style="background:var(--line)"></i>New letter</span>
+        <span><i style="background:var(--ink);border-radius:50%"></i>You tapped</span>
+      </div>
+    </div>
+    <div class="why">
+      <h2>What just happened?</h2>
+      <p><strong>The trap letters had appeared very recently</strong>, just not in the right spot. Your brain flagged them as "seen this," and that feeling pushed you to tap.</p>
+      <p><strong>Reactive control</strong> waits for the letter and then judges by how familiar it feels. Fast, but easy to fool. <strong>Proactive control</strong> keeps the rule "two back" ready before the letter arrives, so familiarity matters less.</p>
+      <p>In our lab we study how older adults lean more on reactive control, whether practice can shift them back toward proactive control, and how EEG lets us watch that shift happen in the brain.</p>
+    </div>
+    <button class="go" id="again">Play again</button>
+  </section>
+</main>
+
+<script>
+{
+const N = 2, LET = "BFHKMQRT".split("");
+const PLAN = {target: 8, lure3: 5, lure1: 3, novel: 16};   // 32 trials in total
+const ON = 700, TRIAL = 2200;
+const $ = id => document.getElementById(id);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// Class of trial i given the letters before it: target, lure (recent but wrong spot), or novel
+function classify(seq, i) {
+  if (i >= 2 && seq[i] === seq[i - 2]) return "target";
+  if ((i >= 1 && seq[i] === seq[i - 1]) || (i >= 3 && seq[i] === seq[i - 3])) return "lure";
+  return "novel";
+}
+
+function build() {
+  for (let attempt = 0; attempt < 2000; attempt++) {
+    const rest = [];
+    for (const k of ["target", "lure3", "lure1"]) for (let n = 0; n < PLAN[k]; n++) rest.push(k);
+    for (let n = 0; n < PLAN.novel - 3; n++) rest.push("novel");
+    const types = ["novel", "novel", "novel", ...shuffle(rest)];
+    const seq = []; let ok = true;
+    for (let i = 0; i < types.length && ok; i++) {
+      const t = types[i]; let c = null;
+      if (t === "target") { if (seq[i - 1] !== seq[i - 2]) c = seq[i - 2]; }
+      else if (t === "lure3") { const x = seq[i - 3]; if (x !== seq[i - 2] && x !== seq[i - 1]) c = x; }
+      else if (t === "lure1") { const x = seq[i - 1]; if (x !== seq[i - 2]) c = x; }
+      else { const recent = seq.slice(Math.max(0, i - 3)); const opts = LET.filter(l => !recent.includes(l)); c = opts[Math.floor(Math.random() * opts.length)]; }
+      if (c == null) ok = false; else seq.push(c);
+    }
+    if (!ok) continue;
+    const cls = seq.map((_, i) => classify(seq, i));
+    const want = types.map(t => t.startsWith("lure") ? "lure" : t);
+    if (cls.every((c, i) => c === want[i])) return {seq, cls};
+  }
+  throw new Error("Could not build a sequence");
+}
+
+let run = null, timer = null;
+
+function show(id) { for (const s of ["intro", "play", "result"]) $(s).hidden = s !== id; }
+
+function start() {
+  run = Object.assign(build(), {i: -1, resp: []});
+  run.resp = run.seq.map(() => false);
+  show("play");
+  $("letter").textContent = ""; $("count").textContent = "Get ready";
+  timer = setTimeout(next, 1200);
+  $("match").focus({preventScroll: true});
+}
+
+function next() {
+  run.i++;
+  if (run.i >= run.seq.length) return finish();
+  const b = $("board");
+  $("letter").textContent = run.seq[run.i];
+  $("count").textContent = (run.i + 1) + " / " + run.seq.length;
+  $("prog").style.width = ((run.i + 1) / run.seq.length * 100) + "%";
+  b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
+  timer = setTimeout(() => { $("letter").textContent = ""; timer = setTimeout(next, TRIAL - ON); }, ON);
+}
+
+function respond() {
+  if (!run || run.i < 0 || run.i >= run.seq.length || $("play").hidden) return;
+  run.resp[run.i] = true;
+  const m = $("match"); m.classList.add("hit"); setTimeout(() => m.classList.remove("hit"), 140);
+}
+
+function rate(kind) {
+  let n = 0, r = 0;
+  run.cls.forEach((c, i) => { if (c === kind) { n++; if (run.resp[i]) r++; } });
+  return {n, r, p: n ? r / n : 0};
+}
+
+function finish() {
+  clearTimeout(timer);
+  const T = rate("target"), L = rate("lure"), V = rate("novel");
+  const costPts = Math.round((L.p - V.p) * 100);
+  $("headline").textContent = L.r === 0
+    ? "No familiar letter fooled you. Impressive."
+    : `Familiar letters fooled you ${L.r} of ${L.n} times.`;
+  const rows = [
+    {k: "Real matches you caught", v: T, col: "var(--green)"},
+    {k: "Familiar traps you tapped", v: L, col: "var(--coral)"},
+    {k: "New letters you tapped", v: V, col: "var(--muted)"}
+  ];
+  $("rows").innerHTML = rows.map(x => `<div class="row"><b>${x.k}</b><em>${x.v.r} / ${x.v.n}</em><div class="meter"><i style="width:${Math.round(x.v.p * 100)}%;background:${x.col}"></i></div></div>`).join("");
+  $("cost").textContent = (costPts > 0 ? "+" : costPts < 0 ? "−" : "") + Math.abs(costPts) + " points";
+  $("costNote").textContent = "Trap tap rate minus new-letter tap rate (" + Math.round(L.p * 100) + "% − " + Math.round(V.p * 100) + "%). " +
+    (costPts > 0 ? "The bigger it is, the more familiarity steered you." : "Zero or below means familiar letters did not pull you more than new ones.") +
+    " Our lab uses this same kind of score.";
+  $("strip").innerHTML = run.seq.map((l, i) => `<div class="s ${run.cls[i] === "target" ? "t" : run.cls[i] === "lure" ? "l" : ""} ${run.resp[i] ? "r" : ""}" title="Letter ${i + 1}">${l}</div>`).join("");
+  show("result");
+  window.scrollTo({top: 0});
+}
+
+$("start").addEventListener("click", start);
+$("again").addEventListener("click", start);
+$("match").addEventListener("pointerdown", e => { e.preventDefault(); respond(); });
+$("match").addEventListener("click", e => { if (e.detail === 0) respond(); });
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" || e.code === "Enter" || e.key === "j") { if (!$("play").hidden) { e.preventDefault(); respond(); } }
+});
+}
+</script>
+</body>
+</html>
