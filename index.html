@@ -67,8 +67,23 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
 .why p{color:var(--soft)}
 .why strong{color:var(--on)}
 .small{font-size:13px;color:var(--soft);margin-top:14px}
+.prize{margin:14px 0 0;padding:12px 14px;border-radius:14px;background:rgba(255,210,63,.16);border:2px solid #ffd23f;color:var(--on);font-weight:600;font-size:15px}
+.big{transition:box-shadow .12s}
+.big.good{box-shadow:0 0 0 10px var(--green),0 22px 50px rgba(0,0,0,.25)}
+.big.bad{box-shadow:0 0 0 10px var(--coral),0 22px 50px rgba(0,0,0,.25)}
+.top{display:flex;justify-content:space-between;align-items:center;width:min(100%,380px);margin:0 auto;font-size:15px;font-weight:700;color:var(--soft)}
+.top b{color:var(--on);font-variant-numeric:tabular-nums}
+.fb{height:34px;margin:0;text-align:center;font-size:22px;font-weight:800;line-height:34px}
+.fb.good{color:#7dffbe}.fb.bad{color:#ffb1aa}
+.scorecard{background:#ffd23f;color:#0d1330;border-radius:22px;padding:20px 22px;margin-bottom:16px;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+.scorecard .lbl{font-size:15px;font-weight:700;margin:0}
+.scorecard .pts{font-size:clamp(64px,20vw,88px);font-weight:900;line-height:1;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.scorecard .meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:15px;font-weight:600;margin:0}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#0d1330;color:#ffd23f;font-size:13px;font-weight:800;margin-left:8px;vertical-align:middle}
+.badge.again{background:#c4281c;color:#fff}
+.how{font-size:13px;margin:10px 0 0;opacity:.8}
 [hidden]{display:none!important}
-@media(prefers-reduced-motion:reduce){.big.flash{animation:none}.bar i,.match{transition:none}}
+@media(prefers-reduced-motion:reduce){.big.flash{animation:none}.bar i,.match,.big{transition:none}}
 </style>
 </head>
 <body>
@@ -77,25 +92,34 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
 
   <section id="intro">
     <h1>Can your brain be fooled by something familiar?</h1>
-    <p style="color:var(--soft)">A one-minute memory game. Letters appear one at a time.</p>
+    <p style="color:var(--soft)">A short memory game. Letters appear one at a time, and you’ll see ✓ or ✗ after every letter.</p>
     <div class="card">
       <h2>Tap MATCH when a letter is the same as the one <u>two</u> letters back.</h2>
       <div class="rule"><div class="tile">B</div><div class="tile">K</div><div class="tile ok">B</div><span class="tag ok">Match. B was two back.</span></div>
       <div class="rule"><div class="tile">B</div><div class="tile">K</div><div class="tile">M</div><div class="tile no">B</div><span class="tag no">Not a match. B was three back.</span></div>
       <p style="margin-top:12px;color:var(--muted);font-size:15px">Some letters will feel familiar but break the rule. Try not to fall for them.</p>
     </div>
-    <button class="go" id="start">Start (about 70 seconds)</button>
+    <p class="prize">The top 3 scores win a prize. Only your first try counts, so make it a good one.</p>
+    <button class="go" id="start">Start (about 80 seconds)</button>
     <p class="small">On a laptop you can press the space bar instead of tapping. Nothing you do here is recorded or sent anywhere.</p>
   </section>
 
   <section id="play" class="stage" hidden>
+    <div class="top"><span id="count">Get ready</span><span>Correct <b id="live">0</b></span></div>
     <div class="bar"><i id="prog"></i></div>
-    <div class="big" id="board"><span class="count" id="count"></span><span id="letter"></span></div>
+    <div class="big" id="board"><span id="letter"></span></div>
+    <p class="fb" id="fb" aria-live="polite"></p>
     <button class="match" id="match">MATCH</button>
     <p class="hint">Same as two back? Tap. Otherwise, do nothing.</p>
   </section>
 
   <section id="result" hidden>
+    <div class="scorecard">
+      <p class="lbl">Your score <span class="badge" id="attempt"></span></p>
+      <p class="pts" id="pts"></p>
+      <p class="meta"><span id="acc"></span><span id="spd"></span></p>
+      <p class="how">100 points per correct answer + up to 99 bonus points for fast, correct taps. Keep this screen open: the top 3 will show it to claim a prize.</p>
+    </div>
     <div class="card">
       <p class="head" id="headline"></p>
       <div class="rows" id="rows"></div>
@@ -124,7 +148,8 @@ button:focus-visible{outline:3px solid #ffd23f;outline-offset:3px}
 {
 const N = 2, LET = "BFHKMQRT".split("");
 const PLAN = {target: 8, lure3: 5, lure1: 3, novel: 16};   // 32 trials in total
-const ON = 700, TRIAL = 2200;
+const ON = 700, WINDOW = 2000, TRIAL = 2400;   // letter shown, response window, full trial (ms)
+const KEY = "ccu-nback-attempts";
 const $ = id => document.getElementById(id);
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -158,34 +183,73 @@ function build() {
   throw new Error("Could not build a sequence");
 }
 
-let run = null, timer = null;
+let run = null, timers = [];
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const clearAll = () => { timers.forEach(clearTimeout); timers = []; };
 
 function show(id) { for (const s of ["intro", "play", "result"]) $(s).hidden = s !== id; }
 
+function feedback(ok, text) {
+  const b = $("board"), f = $("fb");
+  b.classList.remove("good", "bad"); b.classList.add(ok ? "good" : "bad");
+  f.className = "fb " + (ok ? "good" : "bad"); f.textContent = text;
+  run.ok[run.i] = ok;
+  $("live").textContent = run.ok.filter(Boolean).length;
+}
+
+function clearFeedback() {
+  $("board").classList.remove("good", "bad"); $("fb").className = "fb"; $("fb").textContent = "";
+}
+
 function start() {
-  run = Object.assign(build(), {i: -1, resp: []});
+  clearAll();
+  run = Object.assign(build(), {i: -1, t0: 0});
   run.resp = run.seq.map(() => false);
-  show("play");
-  $("letter").textContent = ""; $("count").textContent = "Get ready";
-  timer = setTimeout(next, 1200);
+  run.rt = run.seq.map(() => null);
+  run.ok = run.seq.map(() => null);
+  show("play"); clearFeedback();
+  $("letter").textContent = ""; $("count").textContent = "Get ready"; $("live").textContent = "0"; $("prog").style.width = "0";
+  later(next, 1500);
   $("match").focus({preventScroll: true});
 }
 
 function next() {
   run.i++;
   if (run.i >= run.seq.length) return finish();
-  const b = $("board");
-  $("letter").textContent = run.seq[run.i];
-  $("count").textContent = (run.i + 1) + " / " + run.seq.length;
-  $("prog").style.width = ((run.i + 1) / run.seq.length * 100) + "%";
+  const i = run.i, b = $("board");
+  clearFeedback();
+  $("letter").textContent = run.seq[i];
+  $("count").textContent = "Letter " + (i + 1) + " / " + run.seq.length;
+  $("prog").style.width = ((i + 1) / run.seq.length * 100) + "%";
   b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
-  timer = setTimeout(() => { $("letter").textContent = ""; timer = setTimeout(next, TRIAL - ON); }, ON);
+  run.t0 = performance.now();
+  later(() => { if (run.i === i) $("letter").textContent = ""; }, ON);
+  later(() => endWindow(i), WINDOW);
+  later(next, TRIAL);
+}
+
+// No tap by the end of the window: judge the trial now
+function endWindow(i) {
+  if (run.i !== i || run.resp[i]) return;
+  if (run.cls[i] === "target") feedback(false, "✗ Missed. That was a match!");
+  else feedback(true, "✓ Correct, no match");
 }
 
 function respond() {
   if (!run || run.i < 0 || run.i >= run.seq.length || $("play").hidden) return;
-  run.resp[run.i] = true;
+  const i = run.i, t = performance.now() - run.t0;
   const m = $("match"); m.classList.add("hit"); setTimeout(() => m.classList.remove("hit"), 140);
+  if (run.resp[i] || t > WINDOW) return;   // one answer per letter; late taps ignored
+  run.resp[i] = true; run.rt[i] = t;
+  const c = run.cls[i];
+  if (c === "target") feedback(true, "✓ Match!");
+  else if (c === "lure") feedback(false, "✗ Familiar trap! Not two back");
+  else feedback(false, "✗ Not a match");
+}
+
+function attemptNo() {
+  try { const n = (parseInt(localStorage.getItem(KEY), 10) || 0) + 1; localStorage.setItem(KEY, String(n)); return n; }
+  catch (e) { return 0; }
 }
 
 function rate(kind) {
@@ -195,10 +259,24 @@ function rate(kind) {
 }
 
 function finish() {
-  clearTimeout(timer);
+  clearAll(); clearFeedback();
   const T = rate("target"), L = rate("lure"), V = rate("novel");
+  const correct = run.ok.filter(Boolean).length;
+  const hitRT = run.rt.filter((t, i) => t != null && run.cls[i] === "target");
+  const meanRT = hitRT.length ? hitRT.reduce((a, b) => a + b, 0) / hitRT.length : null;
+  const bonus = meanRT == null ? 0 : Math.max(0, Math.min(99, Math.round((WINDOW - meanRT) / 20)));
+  const n = attemptNo();
+  $("pts").textContent = (correct * 100 + bonus).toLocaleString("en-US");
+  $("acc").textContent = `Correct ${correct} / ${run.seq.length}`;
+  $("spd").textContent = meanRT == null ? "No matches caught" : `Average speed ${Math.round(meanRT)} ms (+${bonus})`;
+  const badge = $("attempt");
+  badge.hidden = n === 0;
+  badge.textContent = n === 1 ? "First try" : "Try #" + n;
+  badge.className = "badge" + (n > 1 ? " again" : "");
   const costPts = Math.round((L.p - V.p) * 100);
-  $("headline").textContent = L.r === 0
+  $("headline").textContent = L.r === 0 && T.r === 0
+    ? "No trap fooled you, but no match was caught either."
+    : L.r === 0
     ? "No familiar letter fooled you. Impressive."
     : `Familiar letters fooled you ${L.r} of ${L.n} times.`;
   const rows = [
@@ -207,7 +285,7 @@ function finish() {
     {k: "New letters you tapped", v: V, col: "var(--muted)"}
   ];
   $("rows").innerHTML = rows.map(x => `<div class="row"><b>${x.k}</b><em>${x.v.r} / ${x.v.n}</em><div class="meter"><i style="width:${Math.round(x.v.p * 100)}%;background:${x.col}"></i></div></div>`).join("");
-  $("cost").textContent = (costPts > 0 ? "+" : costPts < 0 ? "−" : "") + Math.abs(costPts) + " points";
+  $("cost").textContent = (costPts > 0 ? "+" : costPts < 0 ? "−" : "") + Math.abs(costPts);
   $("costNote").textContent = "Trap tap rate minus new-letter tap rate (" + Math.round(L.p * 100) + "% − " + Math.round(V.p * 100) + "%). " +
     (costPts > 0 ? "The bigger it is, the more familiarity steered you." : "Zero or below means familiar letters did not pull you more than new ones.") +
     " Our lab uses this same kind of score.";
