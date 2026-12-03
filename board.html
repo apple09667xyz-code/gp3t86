@@ -69,6 +69,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 
 <script>
 {
+// 計分板頻道：要和 index.html 裡 CONFIG.boardUrl 一模一樣
 const BOARD = "https://ntfy.sh/ccu-chaolab-nback-6rvqcoy3k2qd";
 const $ = id => document.getElementById(id);
 const store = {
@@ -84,10 +85,10 @@ function add(msg) {
   if (!msg || msg.event !== "message" || seenMsg.has(msg.id) || msg.time < cutoff) return false;
   seenMsg.add(msg.id);
   let d; try { d = JSON.parse(msg.message); } catch (e) { return false; }
-  if (!d || typeof d.score !== "number" || d.score < 0 || d.score > 3299 || typeof d.id !== "string") return false;
+  if (!d || typeof d.score !== "number" || d.score < 0 || d.score > 100000 || typeof d.id !== "string") return false;
   const entry = {
     id: d.id.slice(0, 20), name: String(d.name || "Player").slice(0, 16), score: Math.round(d.score),
-    correct: Number.isFinite(d.correct) ? d.correct : null, code: String(d.code || "").slice(0, 6), time: msg.time
+    correct: Number.isFinite(d.correct) ? d.correct : null, total: Number.isFinite(d.total) ? d.total : 32, code: String(d.code || "").slice(0, 6), time: msg.time
   };
   const prev = players.get(entry.id);
   if (!prev || entry.time < prev.time) players.set(entry.id, entry);
@@ -106,7 +107,7 @@ function render() {
     card.append(el("p", "rank", r));
     if (e) {
       card.append(el("p", "nm", e.name), el("p", "sc", e.score.toLocaleString("en-US")));
-      const sub = el("p", "sub"); sub.append("Code ", el("span", "code", e.code), e.correct != null ? ` · ${e.correct}/32 correct` : "");
+      const sub = el("p", "sub"); sub.append("Code ", el("span", "code", e.code), e.correct != null ? ` · ${e.correct}/${e.total} correct` : "");
       card.append(sub);
     } else card.append(el("p", "nm", "—"));
     pod.append(card);
